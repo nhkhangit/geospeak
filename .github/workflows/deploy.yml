@@ -1,0 +1,83 @@
+name: GeoSpeak Build & Deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies & Build Production
+        env:
+          VITE_EP_AUTH_ME: https://geometal.store/api/auth/me
+          VITE_EP_AUTH_GOOGLE_INIT: https://geometal.store/api/auth/google/init
+          VITE_EP_AUTH_EXCHANGE: https://geometal.store/api/auth/exchange
+          VITE_EP_GS_TOPICS: https://geometal.store/api/geospeak/topics
+          VITE_EP_GS_PROGRESS: https://geometal.store/api/geospeak/my-progress
+          VITE_EP_GS_LESSONS: https://geometal.store/api/geospeak/lessons
+          VITE_EP_GS_ADMIN_TOPICS: https://geometal.store/api/admin/geospeak/topics
+          VITE_EP_GS_ADMIN_LESSONS: https://geometal.store/api/admin/geospeak/lessons
+          VITE_EP_GS_ADMIN_VOCABS: https://geometal.store/api/admin/geospeak/vocabularies
+          VITE_EP_GS_ADMIN_GRAMMARS: https://geometal.store/api/admin/geospeak/grammars
+          VITE_APP_NAME: GeoSpeak
+          VITE_APP_ENV: production
+          VITE_STATIC_BASE: https://geometal.store
+        run: |
+          npm ci
+          npm run build
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: geospeak-dist
+          path: dist/
+
+  deploy-vps:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: geospeak-dist
+          path: dist/
+
+      - name: Check VPS SSH Secrets availability
+        id: check_secrets
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          if [ -n "$VPS_SSH_KEY" ] && [ -n "$VPS_HOST" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::VPS Secrets not yet set — build artifact ready, skipping SSH deploy."
+          fi
+
+      - name: Deploy dist/ to VPS & Reload Nginx
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER || 'root' }}
+          VPS_PORT: ${{ secrets.VPS_SSH_PORT || '24700' }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          TARGET_PATH: ${{ vars.VPS_GEOSPEAK_PATH || '/home/geospeak' }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          rsync -az --delete -e "ssh -i ~/.ssh/id_deploy -p $VPS_PORT" dist/ "$VPS_USER@$VPS_HOST:$TARGET_PATH/"
+          ssh -i ~/.ssh/id_deploy -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "sudo nginx -t && sudo systemctl reload nginx"
