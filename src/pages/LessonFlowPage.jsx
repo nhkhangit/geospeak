@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { lessonApi } from '../services/api'
 import { useToast } from '../contexts/ToastContext'
+import { playAudioOrSpeech, stopAudioPlayback } from '../utils/audio'
 
 const STEPS = [
   { id: 1, key: 'vocab',    label: 'Từ vựng',  icon: '📚', color: 'var(--step-vocab)' },
@@ -11,11 +12,43 @@ const STEPS = [
   { id: 5, key: 'speaking', label: 'Nói',       icon: '🎤', color: 'var(--step-speaking)' },
 ]
 
+const INPUT_WAVE_BARS = Array.from({ length: 20 }, (_, i) => ({
+  idleHeight: Math.round(8 + Math.sin(i * 0.8) * 12 + 8),
+  duration: Number((0.52 + ((i * 7) % 5) * 0.08).toFixed(2)),
+}))
+
 // ── Step 1: Vocabulary ─────────────────────────────────────────
 function VocabStep({ lesson }) {
   const [flipped, setFlipped] = useState({})
+  const [playingId, setPlayingId] = useState(null)
+  const audioRef = useRef(null)
+  const utteranceRef = useRef(null)
 
   const vocabs = lesson.vocabularies || []
+
+  useEffect(() => {
+    return () => {
+      stopAudioPlayback(audioRef, utteranceRef)
+    }
+  }, [])
+
+  const handlePlayVocab = (e, vocab) => {
+    e.stopPropagation()
+    if (playingId === vocab.id) {
+      stopAudioPlayback(audioRef, utteranceRef)
+      setPlayingId(null)
+      return
+    }
+    playAudioOrSpeech({
+      url: vocab.audio_url,
+      fallbackText: vocab.word,
+      rate: 1,
+      audioRef,
+      utteranceRef,
+      onStart: () => setPlayingId(vocab.id),
+      onEnd: () => setPlayingId(curr => (curr === vocab.id ? null : curr)),
+    })
+  }
 
   return (
     <div className="fade-up">
@@ -33,67 +66,76 @@ function VocabStep({ lesson }) {
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
-        {vocabs.map((v, i) => (
-          <div
-            key={v.id}
-            id={`vocab-card-${v.id}`}
-            className="vocab-card"
-            onClick={() => setFlipped(f => ({ ...f, [v.id]: !f[v.id] }))}
-            style={{ animation: `fade-up ${0.15 + i * 0.07}s ease both` }}
-          >
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--s-3)' }}>
-              <div style={{ flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '1.2rem', fontWeight: 800, letterSpacing: '-0.01em' }}>
-                    {v.word}
-                  </span>
-                  {v.word_type && <span className="word-type-pill">{v.word_type}</span>}
+        {vocabs.map((v, i) => {
+          const isPlaying = playingId === v.id
+          return (
+            <div
+              key={v.id}
+              id={`vocab-card-${v.id}`}
+              className="vocab-card"
+              onClick={() => setFlipped(f => ({ ...f, [v.id]: !f[v.id] }))}
+              style={{ animation: `fade-up ${0.15 + i * 0.07}s ease both` }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--s-3)' }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)', flexWrap: 'wrap' }}>
+                    <span lang="en" style={{ fontSize: '1.2rem', fontWeight: 800, letterSpacing: '-0.01em' }}>
+                      {v.word}
+                    </span>
+                    {v.word_type && <span className="word-type-pill">{v.word_type}</span>}
+                  </div>
+                  {v.ipa && (
+                    <div className="t-ipa" style={{ marginTop: '3px' }}>{v.ipa}</div>
+                  )}
                 </div>
-                {v.ipa && (
-                  <div className="t-ipa" style={{ marginTop: '3px' }}>{v.ipa}</div>
-                )}
-              </div>
-              {v.audio_url && (
                 <button
+                  type="button"
                   id={`play-vocab-${v.id}`}
-                  onClick={e => {
-                    e.stopPropagation()
-                    new Audio(v.audio_url).play().catch(console.error)
-                  }}
+                  aria-label={`Nghe phát âm từ ${v.word}`}
+                  aria-pressed={isPlaying}
+                  onClick={e => handlePlayVocab(e, v)}
                   style={{
+                    minWidth: '34px', minHeight: '34px',
                     width: '34px', height: '34px',
                     borderRadius: '50%',
-                    background: 'var(--accent-dim)',
+                    background: isPlaying ? 'var(--accent)' : 'var(--accent-dim)',
                     border: '1px solid var(--accent-border)',
-                    color: 'var(--accent)',
+                    color: isPlaying ? '#fff' : 'var(--accent)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     flexShrink: 0,
                     cursor: 'pointer',
                     transition: 'all var(--t-fast)',
                   }}
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                    <polygon points="5 3 19 12 5 21 5 3"/>
-                  </svg>
+                  {isPlaying ? (
+                    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="4" width="4" height="16"/>
+                      <rect x="14" y="4" width="4" height="16"/>
+                    </svg>
+                  ) : (
+                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <polygon points="5 3 19 12 5 21 5 3"/>
+                    </svg>
+                  )}
                 </button>
+              </div>
+
+              {/* Flip reveal */}
+              {flipped[v.id] && (
+                <div style={{
+                  marginTop: 'var(--s-3)',
+                  paddingTop: 'var(--s-3)',
+                  borderTop: '1px solid var(--border-subtle)',
+                  animation: 'fade-up 0.2s ease both',
+                }}>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6 }}>
+                    {v.meaning_vi}
+                  </p>
+                </div>
               )}
             </div>
-
-            {/* Flip reveal */}
-            {flipped[v.id] && (
-              <div style={{
-                marginTop: 'var(--s-3)',
-                paddingTop: 'var(--s-3)',
-                borderTop: '1px solid var(--border-subtle)',
-                animation: 'fade-up 0.2s ease both',
-              }}>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6 }}>
-                  {v.meaning_vi}
-                </p>
-              </div>
-            )}
-          </div>
-        ))}
+          )
+        })}
       </div>
     </div>
   )
@@ -204,23 +246,37 @@ function InputStep({ exercise, value, onChange }) {
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const audioRef = useRef(null)
+  const utteranceRef = useRef(null)
   const SPEEDS = [0.75, 1, 1.25]
+  const hasAudio = Boolean(exercise?.audio_file_url || exercise?.audio_script_en)
 
-  const playAudio = () => {
-    if (!exercise?.audio_file_url) return
-    if (audioRef.current) {
-      audioRef.current.pause()
+  useEffect(() => {
+    return () => {
+      stopAudioPlayback(audioRef, utteranceRef)
+      setPlaying(false)
     }
-    const audio = new Audio(
-      exercise.audio_file_url.startsWith('http')
-        ? exercise.audio_file_url
-        : `${import.meta.env.VITE_STATIC_BASE || ''}${exercise.audio_file_url}`
-    )
-    audio.playbackRate = speed
-    audioRef.current = audio
-    setPlaying(true)
-    audio.play()
-    audio.onended = () => setPlaying(false)
+  }, [exercise?.audio_file_url, exercise?.audio_script_en])
+
+  const playAudio = (nextSpeed = speed) => {
+    if (!hasAudio) return
+    playAudioOrSpeech({
+      url: exercise?.audio_file_url,
+      fallbackText: exercise?.audio_script_en,
+      rate: nextSpeed,
+      audioRef,
+      utteranceRef,
+      onStart: () => setPlaying(true),
+      onEnd: () => setPlaying(false),
+    })
+  }
+
+  const handleTogglePlay = () => {
+    if (playing) {
+      stopAudioPlayback(audioRef, utteranceRef)
+      setPlaying(false)
+      return
+    }
+    playAudio(speed)
   }
 
   return (
@@ -234,46 +290,54 @@ function InputStep({ exercise, value, onChange }) {
 
       {/* Audio Player */}
       <div className="audio-player" style={{ marginBottom: 'var(--s-4)' }}>
-        {exercise?.audio_file_url ? (
+        {hasAudio ? (
           <>
             {/* Waveform */}
-            <div className="audio-waveform" style={{ marginBottom: 'var(--s-4)' }}>
-              {Array.from({ length: 20 }).map((_, i) => (
+            <div className="audio-waveform" style={{ marginBottom: 'var(--s-4)' }} aria-hidden="true">
+              {INPUT_WAVE_BARS.map((bar, i) => (
                 <div
                   key={i}
                   className={`wave-bar${playing ? ' playing' : ''}`}
                   style={{
-                    height: playing ? undefined : `${8 + Math.sin(i * 0.8) * 12 + 8}px`,
+                    height: playing ? undefined : `${bar.idleHeight}px`,
                     animationDelay: playing ? `${i * 0.04}s` : undefined,
-                    animationDuration: playing ? `${0.5 + Math.random() * 0.4}s` : undefined,
+                    animationDuration: playing ? `${bar.duration}s` : undefined,
                   }}
                 />
               ))}
             </div>
 
             {/* Controls */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-3)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-3)', flexWrap: 'wrap' }}>
               <button
+                type="button"
                 id="play-audio-btn"
-                onClick={playAudio}
+                onClick={handleTogglePlay}
+                aria-pressed={playing}
                 className="btn btn-primary"
                 style={{ borderRadius: 'var(--r-full)', padding: '10px 20px', gap: 'var(--s-2)' }}
               >
                 {playing ? (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
                 ) : (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                 )}
                 {playing ? 'Đang phát...' : 'Phát âm thanh'}
               </button>
 
               {/* Speed selector */}
-              <div style={{ display: 'flex', gap: '4px' }}>
+              <div style={{ display: 'flex', gap: '4px' }} role="group" aria-label="Tốc độ phát">
                 {SPEEDS.map(s => (
                   <button
+                    type="button"
                     key={s}
-                    onClick={() => { setSpeed(s); if (playing) playAudio() }}
+                    aria-pressed={speed === s}
+                    onClick={() => {
+                      setSpeed(s)
+                      if (playing) playAudio(s)
+                    }}
                     style={{
+                      minWidth: '40px', minHeight: '28px',
                       padding: '4px 8px', borderRadius: 'var(--r-sm)',
                       fontSize: '0.73rem', fontWeight: 700,
                       background: speed === s ? 'var(--accent-dim)' : 'transparent',
@@ -298,7 +362,7 @@ function InputStep({ exercise, value, onChange }) {
 
       {/* Text input */}
       <div className="form-group">
-        <label className="form-label">Viết lại đoạn văn bạn vừa nghe</label>
+        <label htmlFor="typed-script-input" className="form-label">Viết lại đoạn văn bạn vừa nghe</label>
         <textarea
           id="typed-script-input"
           value={value}
@@ -383,6 +447,12 @@ function SpeakingStep({ exercise, transcript, onTranscript }) {
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SpeechRecognition) { setSupported(false); return }
+    return () => {
+      if (recognitionRef.current) {
+        try { recognitionRef.current.stop() } catch {}
+        recognitionRef.current = null
+      }
+    }
   }, [])
 
   const startRecording = () => {

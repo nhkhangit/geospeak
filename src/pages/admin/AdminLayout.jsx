@@ -41,7 +41,7 @@ export default function AdminLayout() {
             <span style={{ fontSize: '1.5rem' }}>🌍</span>
             <div>
               <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>GeoSpeak</div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', background: 'rgba(99,102,241,0.15)', color: '#a5b4fc', borderRadius: 4, padding: '1px 6px', display: 'inline-block' }}>Admin</div>
+              <div style={{ fontSize: '0.7rem', background: 'rgba(99,102,241,0.15)', color: '#a5b4fc', borderRadius: 4, padding: '1px 6px', display: 'inline-block' }}>Admin</div>
             </div>
           </div>
         </div>

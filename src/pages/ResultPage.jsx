@@ -150,9 +150,54 @@ export default function ResultPage() {
   const navigate = useNavigate()
   const { addToast } = useToast()
   const [completing, setCompleting] = useState(false)
+  const [fetchedScores, setFetchedScores] = useState(null)
+  const [loading, setLoading] = useState(!state?.scores)
+  const [notFound, setNotFound] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const [retryKey, setRetryKey] = useState(0)
 
-  const scores = state?.scores || {}
-  const lesson = state?.lesson || {}
+  const stateScores = state?.scores || null
+  const scores = stateScores || fetchedScores || {}
+
+  useEffect(() => {
+    if (stateScores) {
+      setLoading(false)
+      setNotFound(false)
+      setLoadError(false)
+      return
+    }
+
+    let cancelled = false
+    setLoading(true)
+    setNotFound(false)
+    setLoadError(false)
+
+    lessonApi.getLatestSubmission(lessonId)
+      .then(res => {
+        if (cancelled) return
+        if (res?.data) {
+          setFetchedScores(res.data)
+        } else {
+          setNotFound(true)
+        }
+      })
+      .catch(err => {
+        if (cancelled) return
+        if (err?.response?.status === 404) {
+          setNotFound(true)
+        } else {
+          console.error('Failed to load latest submission:', err)
+          setLoadError(true)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [lessonId, stateScores, retryKey])
 
   const overallScore = scores.overall_score ?? 0
   const overallColor = overallScore >= 80 ? 'var(--success)' : overallScore >= 60 ? 'var(--amber)' : 'var(--danger)'
@@ -168,6 +213,88 @@ export default function ResultPage() {
     } finally {
       setCompleting(false)
     }
+  }
+
+  if (loading) {
+    return (
+      <div>
+        <div className="topbar">
+          <button type="button" className="back-btn" aria-label="Quay lại" onClick={() => navigate('/app')}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+              <polyline points="15 18 9 12 15 6"/>
+            </svg>
+          </button>
+          <h2 className="topbar-title">Kết quả bài nộp</h2>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '55vh', gap: 'var(--s-3)' }}>
+          <div className="loader loader-lg" />
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Đang tải kết quả gần nhất...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (notFound || loadError) {
+    return (
+      <div>
+        <div className="topbar">
+          <button type="button" className="back-btn" aria-label="Quay lại" onClick={() => navigate('/app')}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+              <polyline points="15 18 9 12 15 6"/>
+            </svg>
+          </button>
+          <h2 className="topbar-title">Kết quả bài nộp</h2>
+        </div>
+
+        <div style={{
+          marginTop: 'var(--s-8)',
+          padding: 'var(--s-8) var(--s-5)',
+          borderRadius: 'var(--r-2xl)',
+          background: 'var(--bg-raised)',
+          border: '1px solid var(--border-base)',
+          textAlign: 'center',
+        }}>
+          <div style={{ fontSize: '3rem', marginBottom: 'var(--s-3)' }}>
+            {notFound ? '📝' : '⚠️'}
+          </div>
+          <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: 'var(--s-2)' }}>
+            {notFound ? 'Chưa có bài nộp cho bài học này' : 'Không thể tải kết quả bài nộp'}
+          </h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', lineHeight: 1.6, marginBottom: 'var(--s-6)' }}>
+            {notFound
+              ? 'Hãy hoàn thành các bước nghe, dịch và nói rồi nộp bài để xem điểm chi tiết.'
+              : 'Kết nối tạm thời bị gián đoạn. Bạn có thể thử tải lại hoặc quay lại bài học.'}
+          </p>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
+            <button
+              type="button"
+              id="go-lesson-btn"
+              className="btn btn-primary btn-lg btn-full"
+              onClick={() => navigate(`/app/lesson/${lessonId}`)}
+            >
+              🚀 Vào làm bài học này
+            </button>
+            {loadError && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-full"
+                onClick={() => setRetryKey(k => k + 1)}
+              >
+                🔄 Thử tải lại kết quả
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-full"
+              onClick={() => navigate('/app')}
+            >
+              ← Về danh sách chủ đề
+            </button>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -220,14 +347,14 @@ export default function ResultPage() {
               />
             </div>
           )}
-          {scores.practice_scores != null && (
+          {Array.isArray(scores.practice_scores) && scores.practice_scores.length > 0 && (
             <div className="fade-up" style={{ animationDelay: '0.08s' }}>
               <ScoreCard
                 icon="🌐"
                 label="Luyện dịch"
                 score={Math.round(
                   scores.practice_scores.reduce((s, p) => s + p.score, 0) /
-                  (scores.practice_scores.length || 1) * 10
+                  scores.practice_scores.length * 10
                 )}
                 detail={scores.practice_scores}
               />

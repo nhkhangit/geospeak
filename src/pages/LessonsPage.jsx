@@ -43,7 +43,7 @@ function DayCard({ lesson, tense }) {
         textAlign: 'left',
       }}
       onMouseEnter={e => {
-        if (!isLocked) e.currentTarget.style.borderColor = tenseConfig.color.replace('var(--', 'var(--')
+        if (!isLocked) e.currentTarget.style.borderColor = tenseConfig.color
       }}
       onMouseLeave={e => {
         if (!isLocked && !isDone) e.currentTarget.style.borderColor = 'var(--border-base)'

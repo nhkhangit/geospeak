@@ -19,6 +19,13 @@ const EP = {
   gsAdminGrammars: import.meta.env.VITE_EP_GS_ADMIN_GRAMMARS,
 }
 
+// Derived endpoints (keep parity with deploy.yml env vars)
+const STATIC_BASE = (import.meta.env.VITE_STATIC_BASE || '').replace(/\/+$/, '')
+const SAMPLE_PREVIEW_URL = EP.gsTopics
+  ? EP.gsTopics.replace(/\/topics\/?$/, '/sample-preview')
+  : `${STATIC_BASE}/api/geospeak/sample-preview`
+const LESSONS_BASE_URL = EP.gsLessons || `${STATIC_BASE}/api/geospeak/lessons`
+
 // ── Axios instance ─────────────────────────────────────────────
 const api = axios.create({ timeout: 20000 })
 
@@ -55,11 +62,17 @@ export const topicApi = {
     api.get(`${EP.gsTopics}/${topicId}/lessons`, { params: tense ? { tense } : {} }),
 }
 
+// ── GeoSpeak — Public Sample Preview ───────────────────────────
+export const sampleApi = {
+  getPreview: () => axios.get(SAMPLE_PREVIEW_URL, { timeout: 8000 }),
+}
+
 // ── GeoSpeak — Lessons ─────────────────────────────────────────
 export const lessonApi = {
-  getDetail:  (lessonId)        => api.get(`${EP.gsLessons}/${lessonId}`),
-  submit:     (lessonId, data)  => api.post(`${EP.gsLessons}/${lessonId}/submit`, data),
-  complete:   (lessonId)        => api.post(`${EP.gsLessons}/${lessonId}/complete`),
+  getDetail:            (lessonId)        => api.get(`${LESSONS_BASE_URL}/${lessonId}`),
+  submit:               (lessonId, data)  => api.post(`${LESSONS_BASE_URL}/${lessonId}/submit`, data),
+  complete:             (lessonId)        => api.post(`${LESSONS_BASE_URL}/${lessonId}/complete`),
+  getLatestSubmission:  (lessonId)        => api.get(`${LESSONS_BASE_URL}/${lessonId}/latest-submission`),
 }
 
 // ── GeoSpeak — Progress ────────────────────────────────────────
